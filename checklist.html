@@ -130,6 +130,29 @@
     }
     .btn-delete:hover { background: var(--danger); color: #fff; opacity: 1; }
 
+    .hidden { display: none !important; }
+
+        /* Per-page backdrop. data-page on <body> lets each page set its own colour.
+           The image layer is suppressed off the main page so blue/red read as flat. */
+        body[data-page="backlog"]::before,
+        body[data-page="archive"]::before { display: none; }
+        body[data-page="backlog"] { background: #1e5fa8; }
+        body[data-page="archive"] { background: #a83232; }
+
+        /* Top-right navigation */
+        .top-bar {
+                position: fixed; top: 0; right: 0; z-index: 100;
+                /* stacked vertically, aligned to the right edge */
+                display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+                padding: 14px 20px;
+            }
+            .top-bar button {
+                background: #0b0f0d; color: #fff;
+                border: 1px solid rgba(255,255,255,.18);
+                min-width: 130px; text-align: center;
+            }
+            .top-bar button:hover { background: #1a2420; opacity: 1; }
+
     /* Fixed bottom bar - always on top of everything */
     .bottom-bar {
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;
@@ -161,9 +184,31 @@
 </style>
 </head>
 <body>
-<div class="app-container">
-    <div class="checklist-wrapper" id="wrapper"></div>
+<div class="top-bar">
+    <button id="btnBacklog" onclick="showPage('backlog')">Backlog</button>
+    <button id="btnArchive" onclick="showPage('archive')">Archive</button>
+    <button id="btnAddList" onclick="addList()">Add List</button>
+    <button id="btnBack" class="hidden" onclick="showPage('main')">&#8592; Back</button>
 </div>
+
+<!-- Each page is a section; only the active one is displayed. -->
+<section class="page" id="page-main">
+  <div class="app-container">
+    <div class="checklist-wrapper" id="wrapper"></div>
+  </div>
+</section>
+
+<section class="page" id="page-backlog" hidden>
+  <div class="app-container">
+    <div class="checklist-wrapper" id="wrapper-backlog"></div>
+  </div>
+</section>
+
+<section class="page" id="page-archive" hidden>
+  <div class="app-container">
+    <div class="checklist-wrapper" id="wrapper-archive"></div>
+  </div>
+</section>
 
 <div class="bottom-bar">
     <span class="hint" id="globalHint">Global actions affect all checklists</span>
@@ -175,13 +220,17 @@
 <script>
 // ---- Configuration: one entry per checklist card ----
 const LISTS = [
-    { key: 1, title: '2027',          placeholder: 'Add task...',     dailyReset: false },
-    { key: 2, title: 'Daily-Tasks',  placeholder: 'Add daily task...', dailyReset: true },
-    { key: 3, title: 'Backlog',      placeholder: 'Add backlog item...', dailyReset: false }
+    { key: 1, title: '2027',         placeholder: 'Add task...',      dailyReset: false, page: 'main' },
+    { key: 2, title: 'Daily-Tasks', placeholder: 'Add daily task...', dailyReset: true, page: 'main' },
+    { key: 3, title: 'Backlog',   placeholder: 'Add backlog item...', dailyReset: false, page: 'backlog' }
 ];
 
 const data = {};   // key -> array of items
 const titles = {}; // key -> string
+
+// Which lists exist, so dynamically added ones survive a reload.
+// Declared here (not further down) because restoreSavedLists() runs before the rest of the script.
+const LISTS_KEY = 'checklist_list_keys';
 
 // ---- Load from localStorage ----
 LISTS.forEach(cfg => {
@@ -190,9 +239,14 @@ LISTS.forEach(cfg => {
     titles[cfg.key] = localStorage.getItem('checklist_title_' + cfg.key) || cfg.title;
 });
 
-// ---- Build the cards ----
-const wrapper = document.getElementById('wrapper');
-LISTS.forEach(cfg => {
+// Re-attach any lists added in an earlier session.
+restoreSavedLists();
+
+// ---- Build the cards (each into its own page's wrapper) ----
+function wrapperFor(page) {
+    return document.getElementById(page === 'main' ? 'wrapper' : 'wrapper-' + page);
+}
+function buildCard(cfg) {
     const card = document.createElement('div');
     card.className = 'checklist-card';
     card.innerHTML = `
@@ -204,18 +258,27 @@ LISTS.forEach(cfg => {
             <button class="btn-add" onclick="addItem(${cfg.key})">Add</button>
         </div>
                 <ul id="list${cfg.key}"></ul>`;
-                    wrapper.appendChild(card);
+                    wrapperFor(cfg.page).appendChild(card);
 
     const h1 = document.getElementById('title' + cfg.key);
     h1.innerText = titles[cfg.key];
     h1.addEventListener('blur', () => saveTitle(cfg.key));
     h1.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); h1.blur(); } });
 
-    const input = document.getElementById('input' + cfg.key);
+        const input = document.getElementById('input' + cfg.key);
     input.addEventListener('keypress', e => { if (e.key === 'Enter') addItem(cfg.key); });
-});
+
+    return card;
+}
+LISTS.forEach(cfg => buildCard(cfg));
 
 // ---- Core logic ----
+function persistListKeys() {
+    localStorage.setItem(LISTS_KEY, JSON.stringify(LISTS.map(c => c.key)));
+}
+
+function persistTitleKey(key) { persistListKeys(); }
+
 function saveTitle(key) {
     titles[key] = document.getElementById('title' + key).innerText.trim() || titles[key];
     localStorage.setItem('checklist_title_' + key, titles[key]);
@@ -374,6 +437,62 @@ function importAll(event) {
     };
     reader.readAsText(file);
     event.target.value = ''; // allow re-importing the same file again
+}
+
+// ---- Restoring lists added in an earlier session ----
+function restoreSavedLists() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(LISTS_KEY)) || []; } catch (e) { saved = []; }
+
+    const known = new Set(LISTS.map(c => c.key));
+    saved.filter(k => !known.has(Number(k))).forEach(key => {
+        let items = [];
+        try { items = JSON.parse(localStorage.getItem('checklist_data_' + key)) || []; } catch (e) { items = []; }
+        const cfg = {
+            key: Number(key),
+            title: localStorage.getItem('checklist_title_' + key) || 'NewList',
+            placeholder: 'Add task...', dailyReset: false, page: 'main'
+        };
+        LISTS.push(cfg);
+        data[key] = items;
+        titles[key] = cfg.title;
+        wrapperFor('main').appendChild(buildCard(cfg));
+        render(key);
+    });
+}
+
+// ---- Adding a new checklist card ----
+function nextKey() {
+    return LISTS.reduce((max, cfg) => Math.max(max, cfg.key), 0) + 1;
+}
+
+function addList() {
+    const key = nextKey();
+    const cfg = { key: key, title: 'NewList', placeholder: 'Add task...', dailyReset: false, page: 'main' };
+    LISTS.push(cfg);
+    data[key] = [];
+    titles[key] = cfg.title;
+
+    wrapperFor('main').appendChild(buildCard(cfg));
+    render(key);
+    persistTitleKey(key);   // remember the new list survives a reload
+    setHint('Added "NewList" to the main page.');
+}
+
+// ---- Page switching (in-page views, no separate files) ----
+let currentPage = 'main';
+
+function showPage(page) {
+    document.querySelectorAll('.page').forEach(sec => { sec.hidden = true; });
+    const target = document.getElementById('page-' + page);
+    if (!target) return;
+    target.hidden = false;
+        currentPage = page;
+    // Simple blue / red backdrop per page, applied to the body.
+    document.body.dataset.page = page;
+    // The Back button only makes sense away from the main page.
+    const back = document.getElementById('btnBack');
+    if (back) back.classList.toggle('hidden', page === 'main');
 }
 
 // ---- Midnight reset for Daily-Tasks (list 2) ----
