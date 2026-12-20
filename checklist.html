@@ -132,6 +132,17 @@
 
     .hidden { display: none !important; }
 
+    /* Title row: title on the left, delete-✕ at its height on the right */
+    .card-head { display: flex; align-items: center; gap: 8px; }
+    .card-head h1 { flex: 1; min-width: 0; }
+    .btn-close-list {
+        background: transparent; color: var(--muted);
+        width: 26px; height: 26px; padding: 0; flex-shrink: 0;
+        border-radius: 50%; font-size: .8rem; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .btn-close-list:hover { background: var(--danger); color: #fff; opacity: 1; }
+
         /* Per-page backdrop. data-page on <body> lets each page set its own colour.
            The image layer is suppressed off the main page so blue/red read as flat. */
         body[data-page="backlog"]::before,
@@ -220,7 +231,7 @@
 <script>
 // ---- Configuration: one entry per checklist card ----
 const LISTS = [
-    { key: 1, title: '2027',         placeholder: 'Add task...',      dailyReset: false, page: 'main' },
+    { key: 1, title: 'My 2027',      placeholder: 'Add task...',      dailyReset: false, page: 'main' },
     { key: 2, title: 'Daily-Tasks', placeholder: 'Add daily task...', dailyReset: true, page: 'main' },
     { key: 3, title: 'Backlog',   placeholder: 'Add backlog item...', dailyReset: false, page: 'backlog' }
 ];
@@ -231,6 +242,19 @@ const titles = {}; // key -> string
 // Which lists exist, so dynamically added ones survive a reload.
 // Declared here (not further down) because restoreSavedLists() runs before the rest of the script.
 const LISTS_KEY = 'checklist_list_keys';
+
+// Keys of built-in lists the user has deleted. Remembered so a deleted list stays gone
+// after a reload instead of being rebuilt from the hardcoded LISTS array below.
+const DELETED_KEY = 'checklist_deleted_keys';
+let deletedKeys = new Set();
+try { deletedKeys = new Set(JSON.parse(localStorage.getItem(DELETED_KEY)) || []); } catch (e) {}
+
+function saveDeletedKeys() { localStorage.setItem(DELETED_KEY, JSON.stringify([...deletedKeys])); }
+
+// Drop every built-in list the user has deleted BEFORE anything is loaded or rendered.
+for (let i = LISTS.length - 1; i >= 0; i--) {
+    if (deletedKeys.has(LISTS[i].key)) LISTS.splice(i, 1);
+}
 
 // ---- Load from localStorage ----
 LISTS.forEach(cfg => {
@@ -250,7 +274,10 @@ function buildCard(cfg) {
     const card = document.createElement('div');
     card.className = 'checklist-card';
     card.innerHTML = `
-        <h1 id="title${cfg.key}" contenteditable="true" spellcheck="false"></h1>
+        <div class="card-head">
+            <h1 id="title${cfg.key}" contenteditable="true" spellcheck="false"></h1>
+            <button class="btn-close-list" onclick="deleteList(${cfg.key})" aria-label="Delete this checklist" title="Delete checklist">&#10005;</button>
+        </div>
         <div class="progress-text" id="progressLabel${cfg.key}">0% Complete</div>
         <div class="progress-bar-bg"><div class="progress-bar-fill" id="progressBar${cfg.key}"></div></div>
         <div class="input-group">
@@ -461,6 +488,38 @@ function restoreSavedLists() {
     });
 }
 
+// ---- Deleting a whole checklist ----
+function deleteList(key) {
+    const cfg = LISTS.find(c => c.key === Number(key));
+    if (!cfg) return;
+
+    const label = titles[key] || 'this list';
+    const count = (data[key] || []).length;
+    if (!confirm('Are you sure?\n\n"' + label + '" (' + count + ' task' + (count === 1 ? '' : 's') + ') will be deleted permanently.')) return;
+
+        // Remove the ENTIRE card from the DOM - title, progress bar, input field and all tasks.
+    const titleEl = document.getElementById('title' + key);
+    const card = titleEl && titleEl.closest('.checklist-card');
+    if (card) card.remove();
+
+    // Clear every trace of this list in localStorage so it does not come back on reload.
+    Object.keys(localStorage).forEach(k => {
+        if (k === 'checklist_data_' + key || k === 'checklist_title_' + key) localStorage.removeItem(k);
+    });
+
+    const idx = LISTS.findIndex(c => c.key === Number(key));
+    if (idx !== -1) LISTS.splice(idx, 1);
+    delete data[key];
+    delete titles[key];
+
+        // Remember the deletion so a built-in list is not rebuilt from the hardcoded config.
+    deletedKeys.add(key);
+    saveDeletedKeys();
+
+    persistListKeys();   // keep the saved key list in sync
+    setHint('Deleted "' + label + '" (' + count + ' task' + (count === 1 ? '' : 's') + ').');
+}
+
 // ---- Adding a new checklist card ----
 function nextKey() {
     return LISTS.reduce((max, cfg) => Math.max(max, cfg.key), 0) + 1;
@@ -468,6 +527,8 @@ function nextKey() {
 
 function addList() {
     const key = nextKey();
+    // If this number was previously deleted, it is a live list again now - stop hiding it.
+    if (deletedKeys.has(key)) { deletedKeys.delete(key); saveDeletedKeys(); }
     const cfg = { key: key, title: 'NewList', placeholder: 'Add task...', dailyReset: false, page: 'main' };
     LISTS.push(cfg);
     data[key] = [];
