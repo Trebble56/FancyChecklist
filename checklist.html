@@ -143,6 +143,16 @@
     }
     .btn-close-list:hover { background: var(--danger); color: #fff; opacity: 1; }
 
+    /* Archive button sits immediately left of the delete-✕ */
+    .btn-archive-list {
+        background: transparent; color: var(--muted);
+        width: auto; min-width: 34px; height: 26px; padding: 0 8px; flex-shrink: 0;
+        border-radius: 13px; font-size: .75rem; line-height: 1; letter-spacing: -1px;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .btn-archive-list:hover { background: var(--accent); color: #06120c; opacity: 1; }
+
+
         /* Per-page backdrop. data-page on <body> lets each page set its own colour.
            The image layer is suppressed off the main page so blue/red read as flat. */
         body[data-page="backlog"]::before,
@@ -251,6 +261,12 @@ try { deletedKeys = new Set(JSON.parse(localStorage.getItem(DELETED_KEY)) || [])
 
 function saveDeletedKeys() { localStorage.setItem(DELETED_KEY, JSON.stringify([...deletedKeys])); }
 
+// Keys of checklists that live on the Archive page. Loaded before any card is built,
+// so an archived checklist is created directly inside the archive wrapper.
+const ARCHIVE_KEY = 'checklist_archived_keys';
+const archivedKeys = new Set();
+try { JSON.parse(localStorage.getItem(ARCHIVE_KEY) || '[]').forEach(k => archivedKeys.add(Number(k))); } catch (e) {}
+
 // Drop every built-in list the user has deleted BEFORE anything is loaded or rendered.
 for (let i = LISTS.length - 1; i >= 0; i--) {
     if (deletedKeys.has(LISTS[i].key)) LISTS.splice(i, 1);
@@ -276,6 +292,7 @@ function buildCard(cfg) {
     card.innerHTML = `
         <div class="card-head">
             <h1 id="title${cfg.key}" contenteditable="true" spellcheck="false"></h1>
+            <button class="btn-archive-list" onclick="archiveList(${cfg.key})" aria-label="Move checklist to Archive" title="Move checklist to Archive">&gt;&gt;</button>
             <button class="btn-close-list" onclick="deleteList(${cfg.key})" aria-label="Delete this checklist" title="Delete checklist">&#10005;</button>
         </div>
         <div class="progress-text" id="progressLabel${cfg.key}">0% Complete</div>
@@ -483,8 +500,10 @@ function restoreSavedLists() {
         LISTS.push(cfg);
         data[key] = items;
         titles[key] = cfg.title;
-        wrapperFor('main').appendChild(buildCard(cfg));
-        render(key);
+                        // NOTE: do NOT build the card here. This function only registers restored lists in
+        // LISTS/data/titles; the single buildCard() pass further down creates every card once.
+        // Building here too produced two cards with the same key (duplicate DOM ids), which made
+        // actions on one checklist affect another.
     });
 }
 
@@ -513,11 +532,75 @@ function deleteList(key) {
     delete titles[key];
 
         // Remember the deletion so a built-in list is not rebuilt from the hardcoded config.
-    deletedKeys.add(key);
+        deletedKeys.add(key);
     saveDeletedKeys();
+
+    // Forget any archive bookkeeping for this list so stale keys don't pile up.
+    archivedKeys.delete(key);
+    delete archiveOrigin[key];
+    saveArchiveState();
 
     persistListKeys();   // keep the saved key list in sync
     setHint('Deleted "' + label + '" (' + count + ' task' + (count === 1 ? '' : 's') + ').');
+}
+
+// ---- Moving a whole checklist to / out of the Archive ----
+// (archivedKeys and ARCHIVE_KEY are declared up with LISTS_KEY, above)
+const ARCHIVE_ORIGIN_KEY = 'checklist_archive_origin'; // key -> page it came from, so restoring puts it back correctly
+let archiveOrigin = {};
+try { archiveOrigin = JSON.parse(localStorage.getItem(ARCHIVE_ORIGIN_KEY)) || {}; } catch (e) {}
+
+function saveArchiveState() {
+    localStorage.setItem(ARCHIVE_KEY, JSON.stringify([...archivedKeys]));
+    localStorage.setItem(ARCHIVE_ORIGIN_KEY, JSON.stringify(archiveOrigin));
+}
+
+// Physically relocates a card into another page's wrapper.
+function setListPage(key, page) {
+    const cfg = LISTS.find(c => c.key === Number(key));
+    if (!cfg || cfg.page === page) return;
+    cfg.page = page;
+    const titleEl = document.getElementById('title' + key);
+    const card = titleEl && titleEl.closest('.checklist-card');
+    if (card) wrapperFor(page).appendChild(card);   // moves the node, keeps all state intact
+}
+
+function archiveList(key) {
+    key = Number(key);
+    const cfg = LISTS.find(c => c.key === key);
+    if (!cfg) return;
+
+    const label = titles[key] || 'this list';
+    const count = (data[key] || []).length;
+
+    if (archivedKeys.has(key)) {
+        // Already archived -> bring it back to the page it came from.
+        archivedKeys.delete(key);
+        const origin = archiveOrigin[key] || 'main';
+        delete archiveOrigin[key];
+        saveArchiveState();
+        setListPage(key, origin);
+        setHint('Restored "' + label + '" to the ' + origin + ' page.');
+    } else {
+        archivedKeys.add(key);
+        if (!(key in archiveOrigin)) archiveOrigin[key] = cfg.page;
+        saveArchiveState();
+        setListPage(key, 'archive');
+        setHint('Moved "' + label + '" (' + count + ' task' + (count === 1 ? '' : 's') + ') to the Archive.');
+    }
+
+    // Keep the button's tooltip in sync with what it will do next.
+    const btn = document.querySelector('#title' + key) && document.getElementById('title' + key).closest('.card-head').querySelector('.btn-archive-list');
+    if (btn) {
+        const isArchived = archivedKeys.has(key);
+        btn.title = isArchived ? 'Restore checklist from Archive' : 'Move checklist to Archive';
+        btn.setAttribute('aria-label', btn.title);
+    }
+}
+
+// Runs once after all cards exist: puts previously archived lists on the Archive page.
+function applyArchivedState() {
+    LISTS.forEach(cfg => { if (archivedKeys.has(cfg.key)) setListPage(cfg.key, 'archive'); });
 }
 
 // ---- Adding a new checklist card ----
@@ -551,9 +634,17 @@ function showPage(page) {
         currentPage = page;
     // Simple blue / red backdrop per page, applied to the body.
     document.body.dataset.page = page;
-    // The Back button only makes sense away from the main page.
+        // The Back button only makes sense away from the main page.
     const back = document.getElementById('btnBack');
     if (back) back.classList.toggle('hidden', page === 'main');
+
+    // On the Archive screen, "Archive" and "Add List" have nothing to do:
+    // you are already there, and new checklists always land on the main page.
+    const inArchive = page === 'archive';
+    ['btnArchive', 'btnAddList'].forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) btn.classList.toggle('hidden', inArchive);
+    });
 }
 
 // ---- Midnight reset for Daily-Tasks (list 2) ----
@@ -568,6 +659,9 @@ function checkDailyReset() {
         persist(cfg.key);
     }
 }
+
+// Park any previously archived checklists on the Archive page before anything is drawn.
+applyArchivedState();
 
 checkDailyReset();
 LISTS.forEach(cfg => render(cfg.key));
