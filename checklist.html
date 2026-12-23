@@ -8,7 +8,9 @@
     :root {
             /* Nature palette */
             --bg: #0e1c15;              /* deep forest floor */
-            --card: rgba(24, 48, 35, .42);   /* translucent so the blur behind actually shows */
+            --card-rgb: 24, 48, 35;          /* base colour of the cards - no alpha here on purpose */
+        --card-alpha: .42;            /* driven by the Transparency slider in Settings */
+        --card: rgba(var(--card-rgb), var(--card-alpha));   /* translucent so the blur behind actually shows */
         --glass-blur: 10px;         /* frosted strength for cards and task rows */
         --rim-hi: rgba(255, 255, 255, .38);   /* bright rim highlight */
         --rim-lo: rgba(255, 255, 255, .07);   /* fainter inner sheen */
@@ -194,6 +196,42 @@
             }
             .top-bar button:hover { background: #1a2420; opacity: 1; }
 
+    /* ---- Settings menu: a modal that always sits above every checklist ---- */
+    .settings-overlay {
+        position: fixed; inset: 0; z-index: 200;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(4, 12, 8, .55);
+        -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+    }
+    .settings-menu {
+        position: relative;   /* anchor for the close-✕ */
+        width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow-y: auto;
+        background: var(--card); padding: 22px; border-radius: 16px;
+        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 1px 0 var(--rim-hi);
+    }
+    .settings-menu h2 { margin: 0 36px .5rem 0; font-size: 1.3rem; color: var(--primary); }
+    .btn-close-settings {
+        position: absolute; top: 14px; right: 14px;
+        background: transparent; color: var(--muted);
+        width: 26px; height: 26px; padding: 0;
+        border-radius: 50%; font-size: .8rem; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .btn-close-settings:hover { background: var(--danger); color: #fff; opacity: 1; }
+
+    /* ---- Settings rows (slider etc.) ---- */
+    .settings-row { margin-top: 18px; }
+    .settings-row label {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        font-size: .95rem; color: var(--text); margin-bottom: 8px;
+    }
+    .settings-value { color: var(--primary); font-weight: bold; min-width: 4ch; text-align: right; }
+    input[type="range"] {
+        width: 100%; height: 6px; cursor: pointer;
+        accent-color: var(--accent);
+        background: transparent;
+    }
+
     /* Fixed bottom bar - always on top of everything */
     .bottom-bar {
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;
@@ -229,6 +267,7 @@
     <button id="btnBacklog" onclick="showPage('backlog')">Backlog</button>
     <button id="btnArchive" onclick="showPage('archive')">Archive</button>
     <button id="btnAddList" onclick="addList()">Add List</button>
+<button id="btnSettings" onclick="openSettings()">Settings</button>
     <button id="btnBack" class="hidden" onclick="showPage('main')">&#8592; Back</button>
 </div>
 
@@ -250,6 +289,25 @@
     <div class="checklist-wrapper" id="wrapper-archive"></div>
   </div>
 </section>
+
+<!-- Settings menu. Lives outside the page sections and uses a high z-index, so it always
+     covers every checklist card regardless of which page is showing. -->
+<div class="settings-overlay hidden" id="settingsOverlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="settings-menu">
+        <button class="btn-close-settings" onclick="closeSettings()" aria-label="Close settings" title="Close">&#10005;</button>
+        <h2 id="settingsTitle">Settings</h2>
+        <div class="settings-row">
+            <label for="transparencySlider">
+                Transparency
+                <span class="settings-value" id="transparencyValue">0%</span>
+            </label>
+            <!-- Wired up later; the value label updates live via oninput. -->
+            <input type="range" id="transparencySlider" min="0" max="100" step="1" value="0"
+                   aria-label="Transparency in percent"
+                   onchange="setTransparency(this.value)" oninput="applyTransparency(this.value)">
+        </div>
+    </div>
+</div>
 
 <div class="bottom-bar">
     <span class="hint" id="globalHint">Global actions affect all checklists</span>
@@ -668,6 +726,46 @@ document.addEventListener('dragend', () => {
         setHint('Reordered checklists.');
         draggedKey = null;
     });
+});
+
+// ---- Transparency slider -> card opacity ----
+const TRANSPARENCY_KEY = 'checklist_transparency';   // 0-100, where 0% = fully transparent
+
+// The slider is a "how opaque" control in spirit but labelled Transparency, so it maps the
+// other way round: 0% transparency = solid cards (alpha 1), 100% = see-through (alpha 0).
+function applyTransparency(percent) {
+    const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    document.documentElement.style.setProperty('--card-alpha', String((100 - pct) / 100));
+
+    const slider = document.getElementById('transparencySlider');
+    if (slider && Number(slider.value) !== pct) slider.value = pct;
+    const label = document.getElementById('transparencyValue');
+    if (label) label.textContent = pct + '%';
+}
+
+function loadTransparency() {
+    let stored = localStorage.getItem(TRANSPARENCY_KEY);
+    applyTransparency(stored === null ? 42 : Number(stored));   // 42% matches the original .42 alpha
+}
+
+// ---- Settings menu (open/close only - content comes later) ----
+function openSettings() {
+    const overlay = document.getElementById('settingsOverlay');
+    if (!overlay) return;
+    overlay.classList.remove('hidden');
+    setHint('Settings opened.');
+}
+
+function closeSettings() {
+    const overlay = document.getElementById('settingsOverlay');
+    if (overlay) overlay.classList.add('hidden');
+}
+
+// Escape closes the menu; clicking the dimmed backdrop outside the panel does too.
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+document.addEventListener('click', e => {
+    const overlay = document.getElementById('settingsOverlay');
+    if (overlay && !overlay.classList.contains('hidden') && e.target === overlay) closeSettings();
 });
 
 // ---- Moving a whole checklist to / out of the Archive ----
