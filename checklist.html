@@ -93,7 +93,8 @@
                 inset -1px 0 0 rgba(255,255,255,.04),
                 /* soft inner glow so the edge catches light like thick glass */
                 inset 0 0 24px rgba(255,255,255,.06);
-            flex: 1 1 320px; min-width: 300px; max-width: 460px;
+            /* Widths are 50% larger than the original 320/300/460 so each card is wider. */
+            flex: 1 1 480px; min-width: 450px; max-width: 690px;
         }
 
         /* Diagonal sheen across the top of each card - reads as light on glass */
@@ -151,6 +152,25 @@
         display: flex; align-items: center; justify-content: center;
     }
     .btn-archive-list:hover { background: var(--accent); color: #06120c; opacity: 1; }
+
+    /* ---- Drag & drop reordering ---- */
+    .btn-grip {
+        background: transparent; color: var(--muted);
+        width: 26px; height: 26px; padding: 0; flex-shrink: 0;
+        border-radius: 50%; font-size: .9rem; line-height: 1; letter-spacing: -2px;
+        display: flex; align-items: center; justify-content: center;
+        cursor: grab; touch-action: none;
+    }
+    .btn-grip:hover { background: rgba(255,255,255,.1); color: var(--primary); opacity: 1; }
+    .btn-grip:active { cursor: grabbing; }
+    /* The card being dragged is dimmed and outlined so the target slot is obvious. */
+    .checklist-card.dragging {
+        opacity: .4;
+        outline: 2px dashed var(--accent);
+        outline-offset: 3px;
+    }
+    /* Highlight on the wrapper that currently accepts the drop. */
+    .checklist-wrapper.drag-over { outline: 2px dashed var(--accent-soft); outline-offset: 8px; border-radius: 18px; }
 
 
         /* Per-page backdrop. data-page on <body> lets each page set its own colour.
@@ -291,6 +311,7 @@ function buildCard(cfg) {
     card.className = 'checklist-card';
     card.innerHTML = `
         <div class="card-head">
+            <button class="btn-grip" draggable="true" data-key="${cfg.key}" aria-label="Drag to reorder this checklist" title="Drag to reorder">&#8942;&#8942;</button>
             <h1 id="title${cfg.key}" contenteditable="true" spellcheck="false"></h1>
             <button class="btn-archive-list" onclick="archiveList(${cfg.key})" aria-label="Move checklist to Archive" title="Move checklist to Archive">&gt;&gt;</button>
             <button class="btn-close-list" onclick="deleteList(${cfg.key})" aria-label="Delete this checklist" title="Delete checklist">&#10005;</button>
@@ -314,6 +335,8 @@ function buildCard(cfg) {
 
     return card;
 }
+// Put the cards in the order the user last arranged them, before anything is drawn.
+applySavedOrder();
 LISTS.forEach(cfg => buildCard(cfg));
 
 // ---- Core logic ----
@@ -543,6 +566,109 @@ function deleteList(key) {
     persistListKeys();   // keep the saved key list in sync
     setHint('Deleted "' + label + '" (' + count + ' task' + (count === 1 ? '' : 's') + ').');
 }
+
+// ---- Drag & drop reordering of checklists ----
+const ORDER_KEY = 'checklist_order';   // flat list of keys, in on-screen order
+
+function savedOrder() {
+    try { const a = JSON.parse(localStorage.getItem(ORDER_KEY)); return Array.isArray(a) ? a.map(Number) : []; } catch (e) { return []; }
+}
+
+// Sorts LISTS into the order last used on screen. Keys that were never dragged keep their
+// original relative order and follow the ordered ones, so nothing shuffles unexpectedly.
+function applySavedOrder() {
+    const order = savedOrder();
+    if (!order.length) return;
+    const rank = key => { const i = order.indexOf(Number(key)); return i === -1 ? Infinity : i; };
+    LISTS.sort((a, b) => {
+        const ra = rank(a.key), rb = rank(b.key);
+        if (ra !== rb) return ra === Infinity ? 1 : (rb === Infinity ? -1 : ra - rb);
+        return a.key - b.key;   // stable tiebreak for untouched lists
+    });
+}
+
+// Rebuilds the saved order from what is actually on screen, then keeps LISTS in step.
+function saveOrderFromDom() {
+    const keys = [];
+    ['main', 'backlog', 'archive'].forEach(page => {
+        wrapperFor(page).querySelectorAll('.checklist-card').forEach(card => {
+            const h1 = card.querySelector('h1');
+            if (h1) keys.push(Number(h1.id.replace(/^title/, '')));
+        });
+    });
+    localStorage.setItem(ORDER_KEY, JSON.stringify(keys));
+
+    // Mirror the on-screen order in LISTS so exports and "Add List" follow it too.
+    const byKey = new Map(LISTS.map(c => [Number(c.key), c]));
+    const reordered = keys.map(k => byKey.get(k)).filter(Boolean);
+    LISTS.forEach(cfg => { if (!keys.includes(Number(cfg.key))) reordered.push(cfg); });
+    LISTS.length = 0;
+    reordered.forEach(cfg => LISTS.push(cfg));
+}
+
+// Which card (if any) should the dragged one be inserted before?
+// The wrappers are flex + wrap, so position is read in row-major order: top-to-bottom,
+// left-to-right within a row.
+function getDragAfterElement(container, x, y) {
+    const cards = [...container.querySelectorAll('.checklist-card:not(.dragging)')];
+    for (const child of cards) {
+        const box = child.getBoundingClientRect();
+        const centerY = box.top + box.height / 2;
+        const centerX = box.left + box.width / 2;
+        const sameRow = Math.abs(y - centerY) <= box.height * 0.5;
+        if (y < centerY - box.height * 0.5 || (sameRow && x < centerX)) return child;
+    }
+    return null;   // dropped after the last card
+}
+
+let draggedKey = null;
+
+document.addEventListener('dragstart', e => {
+    const grip = e.target.closest && e.target.closest('.btn-grip');
+    if (!grip) return;
+    draggedKey = Number(grip.dataset.key);
+    const card = grip.closest('.checklist-card');
+    if (card) card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', String(draggedKey)); } catch (err) {}
+});
+
+document.addEventListener('dragend', () => {
+    document.querySelectorAll('.checklist-card.dragging').forEach(c => c.classList.remove('dragging'));
+    document.querySelectorAll('.checklist-wrapper.drag-over').forEach(w => w.classList.remove('drag-over'));
+    draggedKey = null;
+});
+
+['main', 'backlog', 'archive'].forEach(page => {
+    const wrapper = wrapperFor(page);
+
+    wrapper.addEventListener('dragover', e => {
+        if (draggedKey === null) return;
+        e.preventDefault();                 // required, or the drop is rejected
+        e.dataTransfer.dropEffect = 'move';
+        wrapper.classList.add('drag-over');
+    });
+
+    wrapper.addEventListener('dragleave', e => {
+        if (!wrapper.contains(e.relatedTarget)) wrapper.classList.remove('drag-over');
+    });
+
+    wrapper.addEventListener('drop', e => {
+        if (draggedKey === null) return;
+        e.preventDefault();
+        wrapper.classList.remove('drag-over');
+
+        const card = document.querySelector('#title' + draggedKey)?.closest('.checklist-card');
+        if (!card) { draggedKey = null; return; }
+
+        const before = getDragAfterElement(wrapper, e.clientX, e.clientY);
+        wrapper.insertBefore(card, before);   // moves the node - no rebuild, state intact
+
+        saveOrderFromDom();
+        setHint('Reordered checklists.');
+        draggedKey = null;
+    });
+});
 
 // ---- Moving a whole checklist to / out of the Archive ----
 // (archivedKeys and ARCHIVE_KEY are declared up with LISTS_KEY, above)
