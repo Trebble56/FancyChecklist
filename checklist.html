@@ -104,29 +104,10 @@
         flex: 0 0 auto;
     }
         
-    /* Frosted-glass rim, matched to the reference board:
-       a soft light-white stroke around the whole edge (brightest at the top),
-       a faint white halo wrapping outside it, a soft drop shadow below for
-       separation, and subtle inner bevels just inside the edge. */
+    /* Rim copied 1:1 from the settings menu: soft drop shadow + inner top
+       light. The rim stroke is tripled in thickness as requested (1px -> 3px). */
     .checklist-card {
-        box-shadow:
-            /* soft white halo hugging the edge - light wrapping the glass rim */
-            0 0 18px 2px rgba(255,255,255,.15),
-            /* soft drop shadow below for separation from the background */
-            0 18px 40px -12px rgba(0,0,0,.55),
-            0 6px 16px -6px rgba(0,0,0,.4),
-            /* the rim stroke itself: a soft 1.5px light ring on all sides */
-            0 0 0 1.5px rgba(255,255,255,.32),
-            /* inner bevel - bright band just inside the top edge (main light) */
-            inset 0 2px 4px -1px rgba(255,255,255,.55),
-            /* inner bevel - fainter bands inside left and right edges */
-            inset 2px 0 4px -2px rgba(255,255,255,.3),
-            inset -2px 0 4px -2px rgba(255,255,255,.2),
-            /* inner bevel - faint light plus a touch of depth at the bottom */
-            inset 0 -2px 4px -2px rgba(255,255,255,.18),
-            inset 0 -3px 8px -2px rgba(0,0,0,.28),
-            /* ambient inner glow so the pane catches light */
-            inset 0 0 28px rgba(255,255,255,.07);
+        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 3px 0 var(--rim-hi);
     }
 
         /* Diagonal sheen across the top of each card - reads as hard light on thick glass */
@@ -248,6 +229,9 @@
                 min-width: 130px; text-align: center;
             }
             .top-bar button:hover { background: #1a2420; opacity: 1; }
+            /* 5th button: collapses/expands the rest of the bar (toggleTopBar below) */
+            .top-bar.collapsed .tb-btn { display: none; }
+            .tb-toggle { align-self: flex-end; width: 38px; min-width: 0; }
 
     /* ---- Settings menu: a modal that always sits above every checklist ---- */
     .settings-overlay {
@@ -338,11 +322,12 @@
 </head>
 <body>
 <div class="top-bar">
-    <button id="btnBacklog" onclick="showPage('backlog')">Backlog</button>
-    <button id="btnArchive" onclick="showPage('archive')">Archive</button>
-    <button id="btnAddList" onclick="addList()">Add List</button>
-<button id="btnSettings" onclick="openSettings()">Settings</button>
-    <button id="btnBack" class="hidden" onclick="showPage('main')">&#8592; Back</button>
+    <button id="btnToggleBar" class="tb-toggle" onclick="toggleTopBar()" title="Hide menu" aria-label="Hide menu">&#9662;</button>
+    <button id="btnBacklog" class="tb-btn" onclick="showPage('backlog')">Backlog</button>
+    <button id="btnArchive" class="tb-btn" onclick="showPage('archive')">Archive</button>
+    <button id="btnAddList" class="tb-btn" onclick="addList()">Add List</button>
+    <button id="btnSettings" class="tb-btn" onclick="openSettings()">Settings</button>
+    <button id="btnBack" class="tb-btn hidden" onclick="showPage('main')">&#8592; Back</button>
 </div>
 
 <!-- Each page is a section; only the active one is displayed. -->
@@ -1327,11 +1312,34 @@ function checkDailyReset() {
 // Park any previously archived checklists on the Archive page before anything is drawn.
 applyArchivedState();
 
+/* ---- Top-bar collapse: the 5th (topmost) button hides/shows the other four.
+   State persists like the other appearance settings. ---- */
+const BAR_COLLAPSED_KEY = 'checklist_topbar_collapsed';
+function toggleTopBar() {
+    const collapsed = document.querySelector('.top-bar').classList.toggle('collapsed');
+    localStorage.setItem(BAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+    syncTopBarToggle();
+}
+function syncTopBarToggle() {
+    const collapsed = document.querySelector('.top-bar').classList.contains('collapsed');
+    const b = document.getElementById('btnToggleBar');
+    b.innerHTML = collapsed ? '&#9652;' : '&#9662;';   // ▴ show again / ▾ hide
+    b.title = collapsed ? 'Show menu' : 'Hide menu';
+    b.setAttribute('aria-label', b.title);
+}
+function loadBarState() {
+    if (localStorage.getItem(BAR_COLLAPSED_KEY) === '1') {
+        document.querySelector('.top-bar').classList.add('collapsed');
+    }
+    syncTopBarToggle();
+}
+
 checkDailyReset();
 loadTransparency();   // restore persisted appearance settings...
 loadBlur();
 loadCardWidth();      // ...including the checklist width
 loadBackgrounds();    // ...and the per-page background images
+loadBarState();       // ...and whether the top bar is collapsed
 LISTS.forEach(cfg => render(cfg.key));
 setInterval(checkDailyReset, 30000); // catches midnight while the page stays open
 </script>
