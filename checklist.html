@@ -156,6 +156,21 @@
     }
     .btn-delete:hover { color: var(--danger); opacity: 1; }
 
+    /* Task edit button: same symbol-only hover language as the ✕ */
+    .btn-edit-task {
+        background: transparent; color: var(--muted);
+        width: 26px; height: 26px; padding: 0; flex-shrink: 0;
+        border-radius: 50%; font-size: .8rem; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .btn-edit-task:hover { color: var(--accent); opacity: 1; }
+    /* Inline editor that replaces the task text while editing */
+    .task-edit-input {
+        flex: 1; min-width: 0; padding: 6px 8px;
+        border: 2px solid var(--accent); border-radius: 8px;
+        background: var(--field); color: var(--text); outline: none; font-size: .95rem;
+    }
+
     .hidden { display: none !important; }
 
     /* Title row: title on the left, delete-✕ at its height on the right */
@@ -524,6 +539,37 @@ function deleteItem(key, id) {
     persist(key);
 }
 
+// Swap the task text for an inline input; Enter or blur saves, Escape cancels.
+function editItem(key, id) {
+    const item = data[key].find(it => it.id === id);
+    if (!item) return;
+    const li = document.querySelector('li[data-list-key="' + key + '"][data-task-id="' + id + '"]');
+    if (!li || li.querySelector('.task-edit-input')) return;   // already editing
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'task-edit-input';
+    input.value = item.text;
+    li.querySelector('span').replaceWith(input);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    let done = false;
+    const commit = save => {
+        if (done) return;
+        done = true;
+        const text = input.value.trim();
+        if (save && text && text !== item.text) {
+            item.text = text;
+            persist(key);
+        }
+        render(key);   // restores the plain span and lets packWrapper resize the card
+    };
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+    });
+    input.addEventListener('blur', () => commit(true));
+}
+
 function updateProgress(key) {
     const list = data[key];
     const pct = list.length ? Math.round(list.filter(i => i.completed).length / list.length * 100) : 0;
@@ -542,6 +588,7 @@ function render(key) {
         li.dataset.listKey = key;
         li.innerHTML = `
                     <span></span>
+                    <button class="btn-edit-task" onclick="editItem(${key}, ${item.id})" aria-label="Edit task" title="Edit">&#9998;</button>
                     <input type="checkbox" ${item.completed ? 'checked' : ''} onchange="toggleItem(${key}, ${item.id})">
                     <button class="btn-delete" onclick="deleteItem(${key}, ${item.id})" aria-label="Delete task" title="Delete">&#10005;</button>`;
         li.querySelector('span').textContent = item.text; // safe against HTML in task text
