@@ -218,7 +218,7 @@
 
         /* Top-right navigation */
         .top-bar {
-                position: fixed; top: 0; right: 0; z-index: 100;
+                position: fixed; top: 0; right: 0; z-index: 160;
                 /* stacked vertically, aligned to the right edge */
                 display: flex; flex-direction: column; align-items: stretch; gap: 8px;
                 padding: 14px 20px;
@@ -318,6 +318,30 @@
     .bottom-bar .hint { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     ul::-webkit-scrollbar { width: 6px; }
     ul::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+    /* ---- Notes floating window: same glass + rim language as the cards,
+       but a fixed float toggled by the Notes button, not a page. ---- */
+    .notes-overlay {
+        position: fixed; inset: 0; z-index: 150;
+        display: flex; align-items: center; justify-content: center;
+        pointer-events: none;   /* clicks pass through except onto the window */
+    }
+    .notes-window {
+        pointer-events: auto;
+        width: min(720px, calc(100vw - 40px)); max-height: calc(100vh - 80px);
+        overflow-y: auto;
+        background: var(--card); padding: 22px; border-radius: 20px;
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
+        backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
+        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 3px 0 var(--rim-hi);
+    }
+    .notes-window textarea {
+        width: 100%; min-height: 55vh; resize: vertical;
+        background: var(--field); color: var(--text);
+        border: 2px solid var(--border); border-radius: 8px;
+        padding: 12px; font: inherit; outline: none;
+    }
+    .notes-window textarea:focus { border-color: var(--primary); }
 </style>
 </head>
 <body>
@@ -326,6 +350,7 @@
     <button id="btnBacklog" class="tb-btn" onclick="showPage('backlog')">Backlog</button>
     <button id="btnArchive" class="tb-btn" onclick="showPage('archive')">Archive</button>
     <button id="btnAddList" class="tb-btn" onclick="addList()">Add List</button>
+    <button id="btnNotes" class="tb-btn" onclick="toggleNotes()">Notes</button>
     <button id="btnSettings" class="tb-btn" onclick="openSettings()">Settings</button>
     <button id="btnBack" class="tb-btn hidden" onclick="showPage('main')">&#8592; Back</button>
 </div>
@@ -348,6 +373,15 @@
     <div class="checklist-wrapper" id="wrapper-archive"></div>
   </div>
 </section>
+
+<!-- Notes floating window: toggled by the top-bar Notes button. The overlay is
+     pointer-events:none so the app stays usable behind the window. -->
+<div class="notes-overlay hidden" id="notesOverlay">
+  <div class="notes-window">
+    <h1>Notes</h1>
+    <textarea id="notesArea" placeholder="Jot things down..." oninput="saveNotes()"></textarea>
+  </div>
+</div>
 
 <!-- Settings menu. Lives outside the page sections and uses a high z-index, so it always
      covers every checklist card regardless of which page is showing. -->
@@ -1287,12 +1321,13 @@ function showPage(page) {
     const back = document.getElementById('btnBack');
     if (back) back.classList.toggle('hidden', page === 'main');
 
-    // On the Archive screen, "Archive" and "Add List" have nothing to do:
-    // you are already there, and new checklists always land on the main page.
-    const inArchive = page === 'archive';
-    ['btnArchive', 'btnAddList'].forEach(id => {
+    // Hide buttons that would only reload the screen you are already on:
+    // Backlog button on the Backlog screen, Archive + Add List on the Archive
+    // screen (new checklists always land on the main page).
+    const hideWhen = { btnBacklog: 'backlog', btnArchive: 'archive', btnAddList: 'archive' };
+    Object.entries(hideWhen).forEach(([id, pg]) => {
         const btn = document.getElementById(id);
-        if (btn) btn.classList.toggle('hidden', inArchive);
+        if (btn) btn.classList.toggle('hidden', page === pg);
     });
 }
 
@@ -1334,12 +1369,25 @@ function loadBarState() {
     syncTopBarToggle();
 }
 
+/* ---- Notes window: one textarea, persisted under its own key ---- */
+const NOTES_KEY = 'checklist_notes';
+function saveNotes() {
+    localStorage.setItem(NOTES_KEY, document.getElementById('notesArea').value);
+}
+function loadNotes() {
+    document.getElementById('notesArea').value = localStorage.getItem(NOTES_KEY) || '';
+}
+function toggleNotes() {
+    document.getElementById('notesOverlay').classList.toggle('hidden');
+}
+
 checkDailyReset();
 loadTransparency();   // restore persisted appearance settings...
 loadBlur();
 loadCardWidth();      // ...including the checklist width
 loadBackgrounds();    // ...and the per-page background images
 loadBarState();       // ...and whether the top bar is collapsed
+loadNotes();          // ...and the notes pane
 LISTS.forEach(cfg => render(cfg.key));
 setInterval(checkDailyReset, 30000); // catches midnight while the page stays open
 </script>
