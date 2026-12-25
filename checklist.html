@@ -26,13 +26,14 @@
             --field: #16281f;
                         --bar-bg: rgba(9, 22, 16, .92);
 
-        /* ---- BACKGROUND IMAGE ----
-           To use your own picture instead of the leaf-gradient design,
-           put the file next to checklist.html and set:
-               --bg-image: url('background.jpg');
-           Leave it as 'none' to keep the built-in gradient.
-           Supported: .jpg, .png, .webp, .gif, .svg - any format the browser reads. */
-        --bg-image: url('Gruene%20WellenG.jpeg');
+        /* ---- BACKGROUND IMAGES ----
+           One background per page (main / backlog / archive), each changeable
+           in Settings by picking an image file from the computer. Picks are
+           stored as downscaled data URLs in localStorage (keys checklist_bg_*);
+           the url() values below are the defaults until then. */
+        --bg-main: url('Gruene%20WellenG.jpeg');
+        --bg-backlog: url('Gruene%20WellenG.jpeg');
+        --bg-archive: url('Gruene%20WellenG.jpeg');
         --bg-dim: 0;              /* 0 = image as-is, 0.5 = darken it so text stays readable */
         --bg-blur: 0px;          /* e.g. 4px for a soft backdrop */
     }
@@ -54,6 +55,12 @@
         background-attachment: fixed;
     }
 
+    /* Per-page background selection: showPage() sets body[data-page], and the
+       fixed image layer below simply reads whichever page is active. */
+    body { --bg-page: var(--bg-main); }
+    body[data-page="backlog"] { --bg-page: var(--bg-backlog); }
+    body[data-page="archive"] { --bg-page: var(--bg-archive); }
+
     /* Background image layer.
        Sits above the body gradient and below all content (z-index -1),
        so setting --bg-image replaces the design without touching any layout. */
@@ -64,7 +71,7 @@
         position: fixed; inset: calc(var(--bg-blur) * -2); z-index: -1; pointer-events: none;
         background-image:
             linear-gradient(rgba(0,0,0,var(--bg-dim)), rgba(0,0,0,var(--bg-dim))),
-            var(--bg-image);
+            var(--bg-page);
         /* Layer order matches background-image above:
                    [1] dim overlay gradient, [2] the photo. */
                 background-size: auto, cover;
@@ -171,6 +178,17 @@
         background: var(--field); color: var(--text); outline: none; font-size: .95rem;
     }
 
+    /* Per-page background pickers in the settings menu */
+    .bg-actions { display: flex; gap: 8px; align-items: center; }
+    .bg-choose, .bg-reset {
+        padding: 6px 10px; border-radius: 8px; font-size: .8rem;
+        cursor: pointer; transition: opacity .2s;
+    }
+    .bg-choose { background: var(--deep); color: #eaf6ee; }
+    .bg-choose:hover { opacity: .85; }
+    .bg-reset { background: transparent; color: var(--muted); }
+    .bg-reset:hover { color: var(--accent); opacity: 1; }
+
     .hidden { display: none !important; }
 
     /* Title row: title on the left, delete-✕ at its height on the right */
@@ -213,12 +231,9 @@
     .checklist-wrapper.drag-over { outline: 2px dashed var(--accent-soft); outline-offset: 8px; border-radius: 18px; }
 
 
-        /* Per-page backdrop. data-page on <body> lets each page set its own colour.
-           The image layer is suppressed off the main page so blue/red read as flat. */
-        body[data-page="backlog"]::before,
-        body[data-page="archive"]::before { display: none; }
-        body[data-page="backlog"] { background: #1e5fa8; }
-        body[data-page="archive"] { background: #a83232; }
+    /* Per-page backdrops are images now (Settings: background per page).
+       The fixed image layer reads --bg-page, which showPage() switches via
+       body[data-page] - so no flat colours or layer suppression here anymore. */
 
         /* Top-right navigation */
         .top-bar {
@@ -389,6 +404,45 @@
             <input type="range" id="cardWidthSlider" min="240" max="1920" step="10" value="1920"
                    aria-label="Checklist width in pixels"
                    onchange="setCardWidth(this.value)" oninput="applyCardWidth(this.value)">
+        </div>
+
+        <div class="settings-row">
+            <label>
+                Main page background
+                <span class="settings-value" id="bgMainStatus">default image</span>
+            </label>
+            <div class="bg-actions">
+                <label class="bg-choose" title="Pick an image from your computer">Choose image…
+                    <input type="file" accept="image/*" hidden onchange="importBackground(this, 'main')">
+                </label>
+                <button class="bg-reset" onclick="resetBackground('main')" title="Restore the default image">Reset</button>
+            </div>
+        </div>
+
+        <div class="settings-row">
+            <label>
+                Backlog background
+                <span class="settings-value" id="bgBacklogStatus">default image</span>
+            </label>
+            <div class="bg-actions">
+                <label class="bg-choose" title="Pick an image from your computer">Choose image…
+                    <input type="file" accept="image/*" hidden onchange="importBackground(this, 'backlog')">
+                </label>
+                <button class="bg-reset" onclick="resetBackground('backlog')" title="Restore the default image">Reset</button>
+            </div>
+        </div>
+
+        <div class="settings-row">
+            <label>
+                Archive background
+                <span class="settings-value" id="bgArchiveStatus">default image</span>
+            </label>
+            <div class="bg-actions">
+                <label class="bg-choose" title="Pick an image from your computer">Choose image…
+                    <input type="file" accept="image/*" hidden onchange="importBackground(this, 'archive')">
+                </label>
+                <button class="bg-reset" onclick="resetBackground('archive')" title="Restore the default image">Reset</button>
+            </div>
         </div>
     </div>
 </div>
@@ -1005,6 +1059,63 @@ function loadCardWidth() {
     applyCardWidth(stored === null ? 1920 : Number(stored));   // default: slider at max = fill the window
 }
 
+// ---- Per-page background images (Settings: Choose image… / Reset) ----
+const BG_KEYS = { main: 'checklist_bg_main', backlog: 'checklist_bg_backlog', archive: 'checklist_bg_archive' };
+const BG_DEFAULT = "url('Gruene%20WellenG.jpeg')";
+
+// value: stored data URL, or null/'default' for the shipped image
+function bgApply(page, value) {
+    const custom = value && value.startsWith('data:');
+    document.documentElement.style.setProperty('--bg-' + page, custom ? 'url("' + value + '")' : BG_DEFAULT);
+    const cap = page.charAt(0).toUpperCase() + page.slice(1);
+    const st = document.getElementById('bg' + cap + 'Status');
+    if (st) st.textContent = custom ? 'custom image' : 'default image';
+}
+
+// Read the picked file, downscale it (keeps three photos inside the localStorage
+// quota) and flatten transparency onto the page colour before storing.
+function importBackground(input, page) {
+    const file = input.files && input.files[0];
+    input.value = '';                       // allow re-picking the same file later
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+            const max = 1920;
+            const scale = Math.min(1, max / Math.max(img.width, img.height));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.width * scale));
+            c.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#0e1c15';
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            const dataUrl = c.toDataURL('image/jpeg', 0.82);
+            try {
+                localStorage.setItem(BG_KEYS[page], dataUrl);
+                bgApply(page, dataUrl);
+                setHint('Background for the ' + page + ' page updated.');
+            } catch (err) {
+                alert('Could not store the image - browser storage is full. Try a smaller picture.');
+            }
+        };
+        img.onerror = () => alert('That file could not be read as an image.');
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function resetBackground(page) {
+    localStorage.removeItem(BG_KEYS[page]);
+    bgApply(page, 'default');
+    setHint('Background for the ' + page + ' page reset to default.');
+}
+
+function loadBackgrounds() {
+    Object.keys(BG_KEYS).forEach(page => bgApply(page, localStorage.getItem(BG_KEYS[page])));
+}
+
 // ---- Space-aware packing: read the wrapper's real width before placing cards ----
 // Flex alone cannot shrink-to-fit across rows, so we measure each card's content
 // width, greedily pack rows from the wrapper's actual pixel width, then set an
@@ -1220,6 +1331,7 @@ checkDailyReset();
 loadTransparency();   // restore persisted appearance settings...
 loadBlur();
 loadCardWidth();      // ...including the checklist width
+loadBackgrounds();    // ...and the per-page background images
 LISTS.forEach(cfg => render(cfg.key));
 setInterval(checkDailyReset, 30000); // catches midnight while the page stays open
 </script>
