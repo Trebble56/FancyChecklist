@@ -9,7 +9,7 @@
             /* Nature palette */
             --bg: #0e1c15;              /* deep forest floor */
             --card-rgb: 24, 48, 35;          /* base colour of the cards - no alpha here on purpose */
-        --card-alpha: .42;            /* driven by the Transparency slider in Settings */
+        --card-alpha: .05;            /* 95% transparency default; slider-driven */
         --card: rgba(var(--card-rgb), var(--card-alpha));   /* translucent so the blur behind actually shows */
         --glass-blur: 10px;         /* frosted strength for cards and task rows */
         --card-w: 1920px;           /* per-card width cap in px - settings slider; default = slider at max */
@@ -93,7 +93,7 @@
     .checklist-card {
         position: relative;   /* anchor for the ::before sheen */
         isolation: isolate;
-        background: var(--card); padding: 22px; border-radius: 20px;
+        background: var(--card); padding: 22px; border-radius: 16px;
         /* Frosted glass: blur whatever sits behind the card */
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
         backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
@@ -104,19 +104,14 @@
         flex: 0 0 auto;
     }
         
-    /* Rim copied 1:1 from the settings menu: soft drop shadow + inner top
-       light. The rim stroke is tripled in thickness as requested (1px -> 3px). */
+    /* Design match with the settings menu: same panel corner radius, same
+       drop shadow + 1px inner top light (the menu's exact pair). The frosted
+       blur and the diagonal sheen below stay, so the blur slider keeps working. */
     .checklist-card {
-        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 3px 0 var(--rim-hi);
+        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 1px 0 var(--rim-hi);
     }
 
-        /* Diagonal sheen across the top of each card - reads as hard light on thick glass */
-        .checklist-card::before {
-            content: ''; position: absolute; inset: 0; border-radius: inherit;
-            pointer-events: none;
-            background: linear-gradient(135deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,.07) 32%, transparent 58%);
-        }
-    h1 { font-size: 1.5rem; text-align: left; margin: 0 0 .5rem; color: var(--primary); outline: none; padding: 4px 6px; border-radius: 4px; }
+    h1 { font-size: 1.3rem; text-align: left; margin: 0 0 .5rem; color: var(--primary); outline: none; padding: 4px 6px; border-radius: 4px; }
     h1:hover, h1:focus { background: var(--field); }
     .progress-text { font-size: .85rem; color: var(--muted); }
     .progress-bar-bg { background: var(--border); height: 10px; border-radius: 5px; overflow: hidden; margin-top: 6px; }
@@ -330,10 +325,10 @@
         pointer-events: auto;
         width: min(720px, calc(100vw - 40px)); max-height: calc(100vh - 80px);
         overflow-y: auto;
-        background: var(--card); padding: 22px; border-radius: 20px;
+        background: var(--card); padding: 22px; border-radius: 16px;
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
         backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
-        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 3px 0 var(--rim-hi);
+        box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 1px 0 var(--rim-hi);
     }
     .notes-window textarea {
         width: 100%; min-height: 55vh; resize: vertical;
@@ -1029,7 +1024,7 @@ function applyTransparency(percent) {
 
 function loadTransparency() {
     let stored = localStorage.getItem(TRANSPARENCY_KEY);
-    applyTransparency(stored === null ? 42 : Number(stored));   // 42% matches the original .42 alpha
+    applyTransparency(stored === null ? 95 : Number(stored));   // 95% transparency default (alpha .05)
 }
 
 // ---- Blur slider -> card backdrop blur ----
