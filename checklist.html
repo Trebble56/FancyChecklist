@@ -589,6 +589,7 @@ function buildCard(cfg) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         card.classList.add('task-drop-target');
+        liveReorder(card, e.clientY);   // shift rows open at the landing slot
     });
     card.addEventListener('dragleave', e => {
         if (!card.contains(e.relatedTarget)) card.classList.remove('task-drop-target');
@@ -598,7 +599,7 @@ function buildCard(cfg) {
         e.preventDefault();
         e.stopPropagation();
         card.classList.remove('task-drop-target');
-        handleTaskDrop(card, e.clientY);
+        handleTaskDrop(card);
     });
 
     return card;
@@ -976,6 +977,7 @@ document.addEventListener('dragend', () => {
 // ---- Task Drag & Drop (reorder within a checklist, or move between checklists) ----
 let draggedTaskId = null;   // id of the task being dragged
 let draggedTaskKey = null;  // key of the checklist the task came from
+let liveReordered = false;  // true once dragover has moved rows around live
 
 document.addEventListener('dragstart', e => {
     const li = e.target.closest && e.target.closest('li');
@@ -990,8 +992,12 @@ document.addEventListener('dragstart', e => {
 document.addEventListener('dragend', () => {
     document.querySelectorAll('li.dragging').forEach(l => l.classList.remove('dragging'));
     document.querySelectorAll('.checklist-card.task-drop-target').forEach(c => c.classList.remove('task-drop-target'));
+    // Drag cancelled (Esc / released outside a card): the live row shuffling only
+    // touched the DOM, so rebuild every list from the untouched data arrays.
+    if (draggedTaskId !== null && liveReordered) saveAll();
     draggedTaskId = null;
     draggedTaskKey = null;
+    liveReordered = false;
 });
 
 // Which task row should the dragged one be inserted before? (null = append to the end)
@@ -1005,40 +1011,40 @@ function getDragAfterTask(ul, y) {
     return null;
 }
 
-// Move the dragged task into the list belonging to `card`, at the drop position.
-function handleTaskDrop(card, clientY) {
+// Move the dragged row to the slot under the pointer while the drag is in
+// flight, so the other tasks shift away vertically and open the gap where it
+// will land. Pure DOM work - the data arrays stay untouched until the drop.
+function liveReorder(card, clientY) {
+    const ul = card.querySelector('ul');
+    const draggedLi = document.querySelector('li.dragging');
+    if (!ul || !draggedLi) return;
+    const afterEl = getDragAfterTask(ul, clientY);
+    const alreadyThere = afterEl ? draggedLi.nextElementSibling === afterEl
+                                 : draggedLi === ul.lastElementChild;
+    if (draggedLi.parentElement === ul && alreadyThere) return;   // nothing to do
+    ul.insertBefore(draggedLi, afterEl);   // afterEl null -> append at the end
+    liveReordered = true;
+}
+
+// Commit the live DOM order (built up during dragover) back into the data model.
+function handleTaskDrop(card) {
     if (draggedTaskId === null || draggedTaskKey === null) return;
     const targetKey = Number(card.dataset.listKey);
     const srcKey = draggedTaskKey;
-    const taskId = draggedTaskId;
 
-    const srcList = data[srcKey];
-    if (!srcList) return;
-    const itemIdx = srcList.findIndex(it => it.id === taskId);
-    if (itemIdx === -1) return;
-    const movedItem = srcList[itemIdx];
-
-    // Work out the insertion index from where the pointer is over the target list
-    let insertIdx = Array.isArray(data[targetKey]) ? data[targetKey].length : 0;
-    const ul = card.querySelector('ul');
-    if (ul) {
-        const beforeLi = getDragAfterTask(ul, clientY);
-        if (beforeLi) {
-            const found = data[targetKey].findIndex(it => it.id === Number(beforeLi.dataset.taskId));
-            if (found !== -1) insertIdx = found;
-        }
-    }
-
-    // Take it out of the source list ...
-    srcList.splice(itemIdx, 1);
-    // ... and, if it came from earlier in the same list, shift the target index down by one
-    if (srcKey === targetKey && itemIdx < insertIdx) insertIdx--;
-
-    if (!Array.isArray(data[targetKey])) data[targetKey] = [];
-    data[targetKey].splice(insertIdx, 0, movedItem);
+    // Every list's DOM now shows what the user arranged: dragover moved the
+    // dragged row around live, and a cross-list drag physically relocated it.
+    // Mirror each list's DOM order back into `data`.
+    document.querySelectorAll('ul[id^="list"]').forEach(ul => {
+        const key = Number(ul.id.replace('list', ''));
+        if (!Array.isArray(data[key])) return;
+        const order = [...ul.querySelectorAll('li')].map(l => Number(l.dataset.taskId));
+        data[key] = order.map(id => data[key].find(it => it.id === id)).filter(Boolean);
+    });
 
     persist(srcKey);
     if (srcKey !== targetKey) persist(targetKey);
+    liveReordered = false;   // committed, so a following dragend must not revert
 
     draggedTaskId = null;
     draggedTaskKey = null;
