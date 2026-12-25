@@ -926,6 +926,36 @@ function getDragAfterElement(container, x, y) {
 }
 
 let draggedKey = null;
+let liveCardsMoved = false;   // true once dragover has shuffled cards live
+
+// Move the dragged card into the slot under the pointer while the drag is in
+// flight, so the other checklists slide open around the landing spot.
+function liveMoveCard(wrapper, x, y) {
+    const card = document.querySelector('.checklist-card.dragging');
+    if (!card) return;
+    const before = getDragAfterElement(wrapper, x, y);
+    const alreadyThere = before ? card.nextElementSibling === before
+                                : card === wrapper.lastElementChild;
+    if (card.parentElement === wrapper && alreadyThere) return;   // nothing to do
+    wrapper.insertBefore(card, before);   // afterEl null -> append at the end
+    liveCardsMoved = true;
+}
+
+// Undo a cancelled card drag: put every card back into its own page's wrapper
+// and into the saved on-screen order (DOM only - the saved order is untouched).
+function restoreCardOrderDom() {
+    const pageOf = new Map(LISTS.map(c => [Number(c.key), c.page]));
+    const order = savedOrder();
+    const seq = order.length ? order : LISTS.map(c => Number(c.key));
+    ['main', 'backlog', 'archive'].forEach(page => {
+        const w = wrapperFor(page);
+        seq.forEach(k => {
+            if (pageOf.get(k) !== page) return;
+            const card = document.querySelector('#title' + k)?.closest('.checklist-card');
+            if (card) w.appendChild(card);   // moves it into place, or back home
+        });
+    });
+}
 
 document.addEventListener('dragstart', e => {
     const grip = e.target.closest && e.target.closest('.btn-grip');
@@ -940,7 +970,11 @@ document.addEventListener('dragstart', e => {
 document.addEventListener('dragend', () => {
     document.querySelectorAll('.checklist-card.dragging').forEach(c => c.classList.remove('dragging'));
     document.querySelectorAll('.checklist-wrapper.drag-over').forEach(w => w.classList.remove('drag-over'));
+    // Card drag cancelled (Esc / released outside a wrapper): the live shuffle
+    // only touched the DOM, so rebuild it from the saved order.
+    if (draggedKey !== null && liveCardsMoved) restoreCardOrderDom();
     draggedKey = null;
+    liveCardsMoved = false;
 });
 
 ['main', 'backlog', 'archive'].forEach(page => {
@@ -951,6 +985,7 @@ document.addEventListener('dragend', () => {
         e.preventDefault();                 // required, or the drop is rejected
         e.dataTransfer.dropEffect = 'move';
         wrapper.classList.add('drag-over');
+        liveMoveCard(wrapper, e.clientX, e.clientY);   // slide cards open at the slot
     });
 
     wrapper.addEventListener('dragleave', e => {
