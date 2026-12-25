@@ -12,6 +12,7 @@
         --card-alpha: .42;            /* driven by the Transparency slider in Settings */
         --card: rgba(var(--card-rgb), var(--card-alpha));   /* translucent so the blur behind actually shows */
         --glass-blur: 10px;         /* frosted strength for cards and task rows */
+        --card-w: 690px;            /* typical checklist width in px - set by the settings slider */
         --rim-hi: rgba(255, 255, 255, .38);   /* bright rim highlight */
         --rim-lo: rgba(255, 255, 255, .07);   /* fainter inner sheen */
             --primary: #b7e4c7;         /* pale leaf mint - titles */
@@ -39,7 +40,7 @@
     body {
         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         color: var(--text); margin: 0; padding: 20px 20px 96px; /* bottom space for the fixed bar */
-        display: flex; justify-content: flex-start; align-items: flex-start; min-height: 100vh;
+        display: block; min-height: 100vh;
         background-color: var(--bg);
         /* Abstract leaf pattern built from layered radial gradients - no image files needed */
         background-image:
@@ -83,38 +84,39 @@
     .checklist-card {
         position: relative;   /* anchor for the ::before sheen */
         isolation: isolate;
-        background: var(--card); padding: 22px; border-radius: 16px;
+        background: var(--card); padding: 22px; border-radius: 20px;
         /* Frosted glass: blur whatever sits behind the card */
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
         backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
-        /* Widths are 50% larger than the original 320/300/460 so each card is wider */
-        flex: 1 1 480px; min-width: 450px; max-width: 690px;
+        /* Cards pack side by side and only wrap onto a new row when the
+           current row runs out of space. --card-w (settings slider) is the
+           width a card may reach; flex-basis decides how many fit per row. */
+        flex: 1 1 320px; min-width: 240px; max-width: var(--card-w, 690px);
     }
         
-    /* Glass thickness effect.
-       Layered drop shadows lift the card off the background, while a bright inner rim
-       on the top edge and a dark inner rim on the bottom edge make it read as a solid
-       slab of glass with real depth rather than a flat pane. */
+    /* Frosted-glass rim, matched to the reference board:
+       a soft light-white stroke around the whole edge (brightest at the top),
+       a faint white halo wrapping outside it, a soft drop shadow below for
+       separation, and subtle inner bevels just inside the edge. */
     .checklist-card {
         box-shadow:
-            /* outer depth - three soft layers lift the card */
-            0 28px 56px -12px rgba(0,0,0,.7),
-            0 12px 28px -8px rgba(0,0,0,.55),
-            0 3px 8px rgba(0,0,0,.45),
-            /* hard near-white bevel line right on the top edge */
-            inset 0 1px 0 rgba(255,255,255,.9),
-            /* bright white glow rolling off the top bevel into the pane */
-            inset 0 5px 8px -2px rgba(255,255,255,.5),
-            /* bright side rims */
-            inset 2px 0 2px rgba(255,255,255,.32),
-            inset -2px 0 2px rgba(255,255,255,.24),
-            /* dark bottom rim + deep inner shadow = the slab's visible thickness */
-            inset 0 -2px 0 rgba(0,0,0,.4),
-            inset 0 -8px 16px rgba(0,0,0,.55),
-            /* ambient inner glow so the whole pane catches light */
-            inset 0 0 36px rgba(255,255,255,.09),
-            /* crisp white outline defines the glass boundary */
-            0 0 0 1px rgba(255,255,255,.3);
+            /* soft white halo hugging the edge - light wrapping the glass rim */
+            0 0 18px 2px rgba(255,255,255,.15),
+            /* soft drop shadow below for separation from the background */
+            0 18px 40px -12px rgba(0,0,0,.55),
+            0 6px 16px -6px rgba(0,0,0,.4),
+            /* the rim stroke itself: a soft 1.5px light ring on all sides */
+            0 0 0 1.5px rgba(255,255,255,.32),
+            /* inner bevel - bright band just inside the top edge (main light) */
+            inset 0 2px 4px -1px rgba(255,255,255,.55),
+            /* inner bevel - fainter bands inside left and right edges */
+            inset 2px 0 4px -2px rgba(255,255,255,.3),
+            inset -2px 0 4px -2px rgba(255,255,255,.2),
+            /* inner bevel - faint light plus a touch of depth at the bottom */
+            inset 0 -2px 4px -2px rgba(255,255,255,.18),
+            inset 0 -3px 8px -2px rgba(0,0,0,.28),
+            /* ambient inner glow so the pane catches light */
+            inset 0 0 28px rgba(255,255,255,.07);
     }
 
         /* Diagonal sheen across the top of each card - reads as hard light on thick glass */
@@ -260,7 +262,9 @@
         box-shadow: 0 -6px 24px rgba(0,0,0,.45);
     }
     .bottom-bar .hint { color: var(--muted); font-size: .8rem; margin-right: auto; }
-    ul { list-style: none; padding: 0; margin: 0; max-height: 420px; overflow-y: auto; }
+    /* No inner scrollbar: the list grows to show every task and the card
+       grows with it; the page itself scrolls when it gets tall. */
+    ul { list-style: none; padding: 0; margin: 0; }
     li {
         padding: 10px; display: flex; align-items: center; gap: 10px;
         border-bottom: 1px solid rgba(255,255,255,.06);
@@ -354,6 +358,18 @@
             <input type="range" id="blurSlider" min="0" max="25" step="1" value="10"
                    aria-label="Background blur in pixels"
                    onchange="setBlur(this.value)" oninput="applyBlur(this.value)">
+        </div>
+
+        <div class="settings-row">
+            <label for="cardWidthSlider">
+                Checklist width
+                <span class="settings-value" id="cardWidthValue">690px</span>
+            </label>
+            <!-- 240-800 px. Feeds --card-w, the maximum width a checklist card
+                 may reach; rows wrap once they run out of space for cards. -->
+            <input type="range" id="cardWidthSlider" min="240" max="800" step="10" value="690"
+                   aria-label="Checklist width in pixels"
+                   onchange="setCardWidth(this.value)" oninput="applyCardWidth(this.value)">
         </div>
     </div>
 </div>
@@ -912,6 +928,41 @@ function loadBlur() {
     applyBlur(stored === null ? 10 : Number(stored));   // 10px matches the original --glass-blur
 }
 
+// ---- Checklist width slider -> card max-width ----
+const CARD_WIDTH_KEY = 'checklist_card_width';   // 240-800 px
+
+// Pixels, as requested: the value feeds --card-w, which .checklist-card uses as
+// its max-width, so the slider number is the widest a card gets (rows wrap once
+// they run out of space for cards of that width).
+function applyCardWidth(px) {
+    const val = Math.max(240, Math.min(800, Number(px) || 690));
+    document.documentElement.style.setProperty('--card-w', val + 'px');
+
+    const slider = document.getElementById('cardWidthSlider');
+    if (slider && Number(slider.value) !== val) slider.value = val;
+    const label = document.getElementById('cardWidthValue');
+    if (label) label.textContent = val + 'px';
+}
+
+function setCardWidth(px) {
+    const val = Math.max(240, Math.min(800, Number(px) || 690));
+    localStorage.setItem(CARD_WIDTH_KEY, String(val));
+}
+
+function loadCardWidth() {
+    let stored = localStorage.getItem(CARD_WIDTH_KEY);
+    applyCardWidth(stored === null ? 690 : Number(stored));   // 690px matches the original max-width
+}
+
+// ---- Persist helpers for the appearance sliders (called from onchange) ----
+function setTransparency(percent) {
+    localStorage.setItem(TRANSPARENCY_KEY, String(Math.max(0, Math.min(100, Number(percent) || 0))));
+}
+
+function setBlur(px) {
+    localStorage.setItem(BLUR_KEY, String(Math.max(0, Math.min(25, Number(px) || 0))));
+}
+
 // ---- Settings menu (open/close only - content comes later) ----
 function openSettings() {
     const overlay = document.getElementById('settingsOverlay');
@@ -1052,6 +1103,9 @@ function checkDailyReset() {
 applyArchivedState();
 
 checkDailyReset();
+loadTransparency();   // restore persisted appearance settings...
+loadBlur();
+loadCardWidth();      // ...including the checklist width
 LISTS.forEach(cfg => render(cfg.key));
 setInterval(checkDailyReset, 30000); // catches midnight while the page stays open
 </script>
