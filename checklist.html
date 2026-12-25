@@ -98,27 +98,30 @@
     .checklist-card {
         box-shadow:
             /* outer depth - three soft layers lift the card */
-            0 24px 48px -12px rgba(0,0,0,.65),
-            0 10px 24px -8px rgba(0,0,0,.5),
-            0 3px 8px rgba(0,0,0,.4),
-            /* top edge catches the light */
-            inset 0 2px 1px rgba(255,255,255,.40),
-            /* side edges pick up a faint highlight */
-            inset 2px 0 1px rgba(255,255,255,.12),
-            inset -2px 0 1px rgba(255,255,255,.08),
-            /* bottom edge falls into shadow = the slab's visible depth */
-            inset 0 -4px 8px rgba(0,0,0,.40),
+            0 28px 56px -12px rgba(0,0,0,.7),
+            0 12px 28px -8px rgba(0,0,0,.55),
+            0 3px 8px rgba(0,0,0,.45),
+            /* hard near-white bevel line right on the top edge */
+            inset 0 1px 0 rgba(255,255,255,.9),
+            /* bright white glow rolling off the top bevel into the pane */
+            inset 0 5px 8px -2px rgba(255,255,255,.5),
+            /* bright side rims */
+            inset 2px 0 2px rgba(255,255,255,.32),
+            inset -2px 0 2px rgba(255,255,255,.24),
+            /* dark bottom rim + deep inner shadow = the slab's visible thickness */
+            inset 0 -2px 0 rgba(0,0,0,.4),
+            inset 0 -8px 16px rgba(0,0,0,.55),
             /* ambient inner glow so the whole pane catches light */
-            inset 0 0 32px rgba(255,255,255,.06),
-            /* crisp 1px outline defines the glass boundary */
-            0 0 0 1px rgba(255,255,255,.14);
+            inset 0 0 36px rgba(255,255,255,.09),
+            /* crisp white outline defines the glass boundary */
+            0 0 0 1px rgba(255,255,255,.3);
     }
 
-        /* Diagonal sheen across the top of each card - reads as light on glass */
+        /* Diagonal sheen across the top of each card - reads as hard light on thick glass */
         .checklist-card::before {
             content: ''; position: absolute; inset: 0; border-radius: inherit;
             pointer-events: none;
-            background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.03) 28%, transparent 55%);
+            background: linear-gradient(135deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,.07) 32%, transparent 58%);
         }
     h1 { font-size: 1.5rem; text-align: left; margin: 0 0 .5rem; color: var(--primary); outline: none; padding: 4px 6px; border-radius: 4px; }
     h1:hover, h1:focus { background: var(--field); }
@@ -146,7 +149,7 @@
         border-radius: 50%; font-size: .8rem; line-height: 1;
         display: flex; align-items: center; justify-content: center;
     }
-    .btn-delete:hover { background: var(--danger); color: #fff; opacity: 1; }
+    .btn-delete:hover { color: var(--danger); opacity: 1; }
 
     .hidden { display: none !important; }
 
@@ -159,7 +162,7 @@
         border-radius: 50%; font-size: .8rem; line-height: 1;
         display: flex; align-items: center; justify-content: center;
     }
-    .btn-close-list:hover { background: var(--danger); color: #fff; opacity: 1; }
+    .btn-close-list:hover { color: var(--danger); opacity: 1; }
 
     /* Archive button sits immediately left of the delete-✕ */
     .btn-archive-list {
@@ -168,7 +171,7 @@
         border-radius: 13px; font-size: .75rem; line-height: 1; letter-spacing: -1px;
         display: flex; align-items: center; justify-content: center;
     }
-    .btn-archive-list:hover { background: var(--accent); color: #06120c; opacity: 1; }
+    .btn-archive-list:hover { color: var(--accent); opacity: 1; }
 
     /* ---- Drag & drop reordering ---- */
     .btn-grip {
