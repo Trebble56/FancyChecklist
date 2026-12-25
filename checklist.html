@@ -12,6 +12,8 @@
         --card-alpha: .05;            /* 95% transparency default; slider-driven */
         --card: rgba(var(--card-rgb), var(--card-alpha));   /* translucent so the blur behind actually shows */
         --glass-blur: 10px;         /* frosted strength for cards and task rows */
+        --menu-alpha: .10;          /* settings-menu panel: 90% transparency default, slider-driven */
+        --menu-blur: 5px;           /* settings-menu backdrop blur, default 5px, slider-driven */
         --card-w: 1920px;           /* per-card width cap in px - settings slider; default = slider at max */
         --rim-hi: rgba(255, 255, 255, .38);   /* bright rim highlight */
         --rim-lo: rgba(255, 255, 255, .07);   /* fainter inner sheen */
@@ -22,6 +24,7 @@
             --text: #dceee0;
             --muted: #8fae97;           /* sage */
             --danger: #d06a5a;          /* clay / terracotta */
+            --danger-hot: #ff3b30;      /* intense red for delete-✕ hover + glow */
             --border: #2f4f3c;          /* moss outline */
             --field: #16281f;
                         --bar-bg: rgba(9, 22, 16, .92);
@@ -176,7 +179,11 @@
         border-radius: 50%; font-size: .8rem; line-height: 1;
         display: flex; align-items: center; justify-content: center;
     }
-    .btn-close-list:hover { color: var(--danger); opacity: 1; }
+    /* Delete-checklist ✕ hover: intense red + a small halo around the glyph */
+    .btn-close-list:hover {
+        color: var(--danger-hot); opacity: 1;
+        text-shadow: 0 0 6px rgba(255, 59, 48, .9), 0 0 14px rgba(255, 59, 48, .5);
+    }
 
     /* Archive button sits immediately left of the delete-✕ */
     .btn-archive-list {
@@ -238,7 +245,10 @@
     .settings-menu {
         position: relative;   /* anchor for the close-✕ */
         width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow-y: auto;
-        background: var(--card); padding: 22px; border-radius: 16px;
+        background: rgba(var(--card-rgb), var(--menu-alpha)); padding: 22px; border-radius: 16px;
+        /* own frosted strength, separate from the cards' --glass-blur */
+        -webkit-backdrop-filter: blur(var(--menu-blur)) saturate(1.3);
+        backdrop-filter: blur(var(--menu-blur)) saturate(1.3);
         box-shadow: 0 16px 48px rgba(0,0,0,.6), inset 0 1px 0 var(--rim-hi);
     }
     .settings-menu h2 { margin: 0 36px .5rem 0; font-size: 1.3rem; color: var(--primary); }
@@ -249,7 +259,12 @@
         border-radius: 50%; font-size: .8rem; line-height: 1;
         display: flex; align-items: center; justify-content: center;
     }
-    .btn-close-settings:hover { background: var(--danger); color: #fff; opacity: 1; }
+    /* Same delete-✕ design as the checklist cards: intense red glyph + halo,
+       no filled background */
+    .btn-close-settings:hover {
+        color: var(--danger-hot); opacity: 1;
+        text-shadow: 0 0 6px rgba(255, 59, 48, .9), 0 0 14px rgba(255, 59, 48, .5);
+    }
 
     /* ---- Settings rows (slider etc.) ---- */
     .settings-row { margin-top: 18px; }
@@ -405,6 +420,29 @@
             <input type="range" id="blurSlider" min="0" max="25" step="1" value="10"
                    aria-label="Background blur in pixels"
                    onchange="setBlur(this.value)" oninput="applyBlur(this.value)">
+        </div>
+
+        <div class="settings-row">
+            <label for="menuBlurSlider">
+                Settings menu blur
+                <span class="settings-value" id="menuBlurValue">5px</span>
+            </label>
+            <!-- 0-25 px. Feeds --menu-blur, the menu's own backdrop-filter strength
+                 (independent from the cards' --glass-blur). -->
+            <input type="range" id="menuBlurSlider" min="0" max="25" step="1" value="5"
+                   aria-label="Settings menu blur in pixels"
+                   onchange="setMenuBlur(this.value)" oninput="applyMenuBlur(this.value)">
+        </div>
+
+        <div class="settings-row">
+            <label for="menuTransSlider">
+                Settings menu transparency
+                <span class="settings-value" id="menuTransValue">90%</span>
+            </label>
+            <!-- 0-100%, same mapping as the card slider: 100% = see-through. -->
+            <input type="range" id="menuTransSlider" min="0" max="100" step="1" value="90"
+                   aria-label="Settings menu transparency in percent"
+                   onchange="setMenuTransparency(this.value)" oninput="applyMenuTransparency(this.value)">
         </div>
 
         <div class="settings-row">
@@ -1047,6 +1085,42 @@ function loadBlur() {
     applyBlur(stored === null ? 10 : Number(stored));   // 10px matches the original --glass-blur
 }
 
+// ---- Settings-menu blur slider -> the menu's own backdrop blur ----
+const MENU_BLUR_KEY = 'checklist_menu_blur';   // 0-25 px, default 5
+
+function applyMenuBlur(px) {
+    const val = Math.max(0, Math.min(25, Number(px) || 0));
+    document.documentElement.style.setProperty('--menu-blur', val + 'px');
+
+    const slider = document.getElementById('menuBlurSlider');
+    if (slider && Number(slider.value) !== val) slider.value = val;
+    const label = document.getElementById('menuBlurValue');
+    if (label) label.textContent = val + 'px';
+}
+
+function loadMenuBlur() {
+    const stored = localStorage.getItem(MENU_BLUR_KEY);
+    applyMenuBlur(stored === null ? 5 : Number(stored));   // 5px default
+}
+
+// ---- Settings-menu transparency slider -> the menu's own panel alpha ----
+const MENU_TRANS_KEY = 'checklist_menu_transparency';   // 0-100, 100% = see-through, default 90
+
+function applyMenuTransparency(percent) {
+    const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    document.documentElement.style.setProperty('--menu-alpha', String((100 - pct) / 100));
+
+    const slider = document.getElementById('menuTransSlider');
+    if (slider && Number(slider.value) !== pct) slider.value = pct;
+    const label = document.getElementById('menuTransValue');
+    if (label) label.textContent = pct + '%';
+}
+
+function loadMenuTransparency() {
+    const stored = localStorage.getItem(MENU_TRANS_KEY);
+    applyMenuTransparency(stored === null ? 90 : Number(stored));   // 90% default (alpha .10)
+}
+
 // ---- Checklist width slider -> per-card width cap ----
 const CARD_WIDTH_KEY = 'checklist_card_width';   // 240-1920 px
 
@@ -1200,6 +1274,14 @@ function setTransparency(percent) {
 
 function setBlur(px) {
     localStorage.setItem(BLUR_KEY, String(Math.max(0, Math.min(25, Number(px) || 0))));
+}
+
+function setMenuBlur(px) {
+    localStorage.setItem(MENU_BLUR_KEY, String(Math.max(0, Math.min(25, Number(px) || 0))));
+}
+
+function setMenuTransparency(percent) {
+    localStorage.setItem(MENU_TRANS_KEY, String(Math.max(0, Math.min(100, Number(percent) || 0))));
 }
 
 // ---- Settings menu (open/close only - content comes later) ----
@@ -1379,6 +1461,8 @@ function toggleNotes() {
 checkDailyReset();
 loadTransparency();   // restore persisted appearance settings...
 loadBlur();
+loadMenuBlur();            // ...the settings menu's own blur...
+loadMenuTransparency();    // ...and its own transparency
 loadCardWidth();      // ...including the checklist width
 loadBackgrounds();    // ...and the per-page background images
 loadBarState();       // ...and whether the top bar is collapsed
